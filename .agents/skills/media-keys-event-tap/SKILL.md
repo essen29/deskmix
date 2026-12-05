@@ -35,6 +35,7 @@ Check `ns.type == .systemDefined` **before** reading `ns.subtype`. Reading `subt
 - **Volume:** only when `audio.control` is `.software` or `.ddc` and the `volumeKeys` setting is on. With hardware volume we pass the event through so macOS shows its native OSD and works normally.
 - **Brightness:** when `brightnessKeys` is on. It applies to the display under the cursor (`displays.itemUnderMouse()`).
 - **Brightness target** (Settings → Keyboard): display under the cursor (default), main display, or all displays at once.
+- Displays with `hasNativeBrightness` (built-in panel, Studio Display, Pro Display XDR, LG UltraFine) are never targets: their key press passes to macOS (real backlight, native OSD). With "all displays" the others are changed and the event still passes through, so macOS handles the native one.
 - Steps come from Settings (`AppSettings.volumeStep`, default 5%; `brightnessStep`, default 1/16). Option+Shift: volume 1%, brightness 1/64. The value is snapped to the step grid.
 - Optional feedback sound (`feedbackSound`): the macOS `volume.aiff` from BezelServices, played after a volume change, so it goes through the new volume.
 

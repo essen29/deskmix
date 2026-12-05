@@ -45,7 +45,7 @@ The main display is the one whose origin is (0,0). Move **all** non-mirrored dis
 
 ## Software brightness (gamma)
 
-For displays without DDC:
+For displays without DDC and without native brightness (`DisplayItem.hasNativeBrightness` is false; a MacBook panel or Studio Display must never be dimmed with gamma: their slider sets the real backlight through `NativeBrightness` in `DDC.swift`):
 
 ```swift
 CGSetDisplayTransferByFormula(id, 0, b, 1, 0, b, 1, 0, b, 1)   // b: Float, clamped to >= 0.1

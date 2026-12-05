@@ -133,12 +133,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         case .brightnessUp, .brightnessDown:
             guard settings.brightnessKeys else { return false }
-            let targets: [DisplayItem]
+            let chosen: [DisplayItem]
             switch settings.brightnessTarget {
-            case .cursor: targets = displays.itemUnderMouse().map { [$0] } ?? []
-            case .main: targets = displays.items.first(where: \.isMain).map { [$0] } ?? []
-            case .all: targets = displays.items
+            case .cursor: chosen = displays.itemUnderMouse().map { [$0] } ?? []
+            case .main: chosen = displays.items.first(where: \.isMain).map { [$0] } ?? []
+            case .all: chosen = displays.items
             }
+            // Displays with native brightness (MacBook panel, Studio Display…) are macOS's job.
+            let targets = chosen.filter { !$0.hasNativeBrightness }
+            let leaveToMacOS = targets.count < chosen.count
             // The display the HUD reports: under the cursor when it is one of the targets.
             guard let lead = targets.first(where: { $0.id == displays.itemUnderMouse()?.id }) ?? targets.first else {
                 return false
@@ -147,6 +150,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let current = lead.ddc != nil ? lead.brightness : lead.softwareBrightness
             let value = stepped(current, up: key == .brightnessUp, step: step)
             for item in targets { item.setBrightness(value) }
+            // "All displays" with a native one among them: let the key through as well, so macOS
+            // changes that display and shows its own indicator.
+            if leaveToMacOS { return false }
             if settings.showHUD {
                 let title = targets.count > 1 ? "All displays" : lead.name
                 HUD.shared.show(symbol: "sun.max.fill", value: lead.brightness, title: title,

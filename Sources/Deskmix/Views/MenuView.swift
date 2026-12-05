@@ -37,7 +37,13 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: settings.menuWidth.points)
-        .background(MenuBarWindowAnchor(onOpen: applyStartTab))
+        .background(MenuBarWindowAnchor(onOpen: menuOpened))
+    }
+
+    private func menuOpened() {
+        applyStartTab()
+        // Brightness of built-in/Apple displays may have changed through macOS itself.
+        displays.items.forEach { $0.readNativeBrightness() }
     }
 
     private func applyStartTab() {

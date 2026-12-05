@@ -23,6 +23,8 @@ func IOAVServiceWriteI2C(_ s: IOAVService, _ chip: UInt32, _ addr: UInt32, _ buf
 
 `Create` returns a +1 object, so we use `takeRetainedValue()`. MonitorControl and m1ddc use the same functions, so they are proven references if something breaks after a macOS update.
 
+`NativeBrightness.isSupported(id)` (also in `DDC.swift`) asks `DisplayServicesCanChangeBrightness` from the private DisplayServices framework whether macOS controls a display's brightness itself; `NativeBrightness.get/set` use `DisplayServicesGetBrightness/SetBrightness` (0...1, return 0 on success). Loaded with `dlopen`/`dlsym` (nothing to link; a missing `CanChange` falls back to "built-in or Apple vendor 0x610"). Such displays show a normal brightness slider that drives the real backlight (no DDC, no gamma); their brightness keys are not intercepted. `readNativeBrightness()` picks up macOS-side changes on refresh and when the menu opens.
+
 ## Discovery (IORegistry)
 
 We iterate recursively over `kIOServicePlane` from the root and look at the object's **class** (`IOObjectCopyClass`):

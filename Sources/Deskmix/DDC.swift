@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import IOKit
 
@@ -152,5 +153,46 @@ enum DDCDiscovery {
             info.serial = (product["SerialNumber"] as? NSNumber)?.uint32Value
         }
         return info
+    }
+}
+
+// MARK: - Native brightness (DisplayServices, private)
+
+/// Displays whose brightness macOS controls itself: built-in panels, Apple Studio Display,
+/// Pro Display XDR, LG UltraFine. We change their real backlight through DisplayServices
+/// (never gamma), and their brightness keys are left to macOS.
+enum NativeBrightness {
+    private typealias CanChange = @convention(c) (CGDirectDisplayID) -> Bool
+    private typealias Get = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias Set = @convention(c) (CGDirectDisplayID, Float) -> Int32
+
+    /// Loaded at runtime, so a missing or renamed symbol only disables the feature.
+    private static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+    private static func symbol<T>(_ name: String, as type: T.Type) -> T? {
+        guard let handle, let pointer = dlsym(handle, name) else { return nil }
+        return unsafeBitCast(pointer, to: type)
+    }
+    private static let canChange = symbol("DisplayServicesCanChangeBrightness", as: CanChange.self)
+    private static let getBrightness = symbol("DisplayServicesGetBrightness", as: Get.self)
+    private static let setBrightness = symbol("DisplayServicesSetBrightness", as: Set.self)
+
+    static func isSupported(_ id: CGDirectDisplayID) -> Bool {
+        if CGDisplayIsBuiltin(id) != 0 { return true }
+        if let canChange { return canChange(id) }
+        return CGDisplayVendorNumber(id) == 0x610  // Apple
+    }
+
+    /// 0...1, nil when it cannot be read.
+    static func get(_ id: CGDirectDisplayID) -> Double? {
+        guard let getBrightness else { return nil }
+        var value: Float = 0
+        guard getBrightness(id, &value) == 0 else { return nil }
+        return Double(min(1, max(0, value)))
+    }
+
+    @discardableResult
+    static func set(_ id: CGDirectDisplayID, _ value: Double) -> Bool {
+        guard let setBrightness else { return false }
+        return setBrightness(id, Float(min(1, max(0, value)))) == 0
     }
 }

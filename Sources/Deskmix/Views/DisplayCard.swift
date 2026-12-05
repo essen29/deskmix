@@ -11,7 +11,7 @@ struct DisplayCard: View {
             header
 
             SliderRow(
-                title: item.ddc != nil ? "Brightness (DDC)" : "Brightness (software)",
+                title: brightnessTitle,
                 icon: "sun.max",
                 value: Binding(get: { item.brightness }, set: { item.setBrightness($0) })
             )
@@ -30,6 +30,11 @@ struct DisplayCard: View {
                     .foregroundStyle(.tertiary)
             }
         }
+    }
+
+    private var brightnessTitle: String {
+        if item.hasNativeBrightness { return "Brightness" }
+        return item.ddc != nil ? "Brightness (DDC)" : "Brightness (software)"
     }
 
     private var header: some View {

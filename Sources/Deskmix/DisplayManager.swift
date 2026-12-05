@@ -98,9 +98,14 @@ final class DisplayItem: ObservableObject, Identifiable {
     private let lock = NSLock()
     private var pending: [UInt8: UInt16] = [:]
 
+    /// macOS controls this display's brightness (built-in, Apple and UltraFine displays):
+    /// the slider drives the real backlight, never gamma; its keys stay with macOS.
+    let hasNativeBrightness: Bool
+
     init(id: CGDirectDisplayID, name: String) {
         self.id = id
         self.name = name
+        self.hasNativeBrightness = NativeBrightness.isSupported(id)
         self.queue = DispatchQueue(label: "ddc.\(id)", qos: .userInitiated)
         restoreSaved()
     }
@@ -154,6 +159,11 @@ final class DisplayItem: ObservableObject, Identifiable {
 
     func setBrightness(_ value: Double) {
         let v = clamp(value)
+        if hasNativeBrightness {
+            brightness = v
+            NativeBrightness.set(id, v)
+            return
+        }
         brightness = v
         if ddc != nil {
             enqueue(.brightness, normalized: v)
@@ -200,8 +210,15 @@ final class DisplayItem: ObservableObject, Identifiable {
         CGSetDisplayTransferByFormula(id, 0, b, 1, 0, b, 1, 0, b, 1)
     }
 
+    /// Native displays: picks up changes made by macOS (keys, Control Center, auto-brightness).
+    func readNativeBrightness() {
+        guard hasNativeBrightness, let value = NativeBrightness.get(id),
+              abs(value - brightness) > 0.001 else { return }
+        brightness = value
+    }
+
     func reapplySoftwareBrightness() {
-        if ddc == nil && softwareBrightness < 0.999 {
+        if ddc == nil && !hasNativeBrightness && softwareBrightness < 0.999 {
             applySoftwareBrightness(softwareBrightness)
         }
     }
@@ -293,6 +310,7 @@ final class DisplayManager: ObservableObject {
             }
             item.attach(CGDisplayIsBuiltin(id) != 0 ? nil : assignment[id]?.service)
             item.reloadModes()
+            item.readNativeBrightness()
             item.reapplySoftwareBrightness()
             newItems.append(item)
         }
