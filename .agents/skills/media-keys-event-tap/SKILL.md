@@ -34,7 +34,9 @@ Check `ns.type == .systemDefined` **before** reading `ns.subtype`. Reading `subt
 
 - **Volume:** only when `audio.control` is `.software` or `.ddc` and the `volumeKeys` setting is on. With hardware volume we pass the event through so macOS shows its native OSD and works normally.
 - **Brightness:** when `brightnessKeys` is on. It applies to the display under the cursor (`displays.itemUnderMouse()`).
-- Steps: volume 5% (1% with Option+Shift); brightness 1/16 (1/64 with Option+Shift). The value is snapped to the step grid.
+- **Brightness target** (Settings → Keyboard): display under the cursor (default), main display, or all displays at once.
+- Steps come from Settings (`AppSettings.volumeStep`, default 5%; `brightnessStep`, default 1/16). Option+Shift: volume 1%, brightness 1/64. The value is snapped to the step grid.
+- Optional feedback sound (`feedbackSound`): the macOS `volume.aiff` from BezelServices, played after a volume change, so it goes through the new volume.
 
 ## Permissions (TCC)
 
@@ -46,5 +48,6 @@ Check `ns.type == .systemDefined` **before** reading `ns.subtype`. Reading `subt
 ## HUD
 
 - `NSPanel` with `[.borderless, .nonactivatingPanel]`, `level = .statusBar`, `ignoresMouseEvents = true`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, transparent background.
-- It appears above the bottom edge of the screen with the cursor and disappears after ~1.3 s. The `generation` counter makes sure the end of the fade-out does not hide a HUD that was just shown again.
+- `HUD.show(..., target:)`: `.volume` uses the display chosen in Settings (`hudScreen`, default the main display = `NSScreen.screens.first`, the one with the menu bar; `NSScreen.main` follows keyboard focus); `.display(id)` shows it on that display (brightness).
+- Position, size, duration, name and percentage come from `AppSettings` (`hud*`); the panel is sized from the hosting view's `fittingSize`. The `generation` counter makes sure the end of the fade-out does not hide a HUD that was just shown again.
 - Do not activate the app (`NSApp.activate`) when showing the HUD, or it takes focus from another app.

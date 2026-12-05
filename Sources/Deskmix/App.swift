@@ -14,7 +14,7 @@ struct DeskmixApp: App {
                 .environmentObject(appDelegate.audio)
                 .environmentObject(appDelegate.audio.mixer)
         } label: {
-            Image(systemName: "speaker.wave.2.circle")
+            MenuBarLabel(settings: appDelegate.settings, audio: appDelegate.audio)
         }
         .menuBarExtraStyle(.window)
     }
@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         displays.refresh()
+        HUD.shared.settings = settings
+        SettingsWindowController.shared.configure(settings: settings, audio: audio, displays: displays)
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -97,11 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleKey(_ key: MediaKey, modifiers: NSEvent.ModifierFlags) -> Bool {
         let fine = modifiers.contains(.option) && modifiers.contains(.shift)
-        let isVolume = key == .volumeUp || key == .volumeDown || key == .mute
-        // Volume: 5% per press (1% with Option+Shift). Brightness: macOS-like 1/16 (1/64).
-        let step = isVolume ? (fine ? 0.01 : 0.05) : (fine ? 1.0 / 64 : 1.0 / 16)
 
-        func stepped(_ value: Double, up: Bool) -> Double {
+        func stepped(_ value: Double, up: Bool, step: Double) -> Double {
             let snapped = (value / step).rounded() * step
             return min(1, max(0, snapped + (up ? step : -step)))
         }
@@ -116,26 +115,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .ddc(let item): title = item.name
             case .hardware, .none: return false
             }
+            let step = fine ? 0.01 : settings.volumeStep
             switch key {
             case .mute: audio.setMuted(!audio.isMuted)
-            case .volumeUp: audio.setVolume(stepped(audio.volume, up: true))
-            default: audio.setVolume(stepped(audio.volume, up: false))
+            case .volumeUp: audio.setVolume(stepped(audio.volume, up: true, step: step))
+            default: audio.setVolume(stepped(audio.volume, up: false, step: step))
             }
             if settings.showHUD {
                 HUD.shared.show(symbol: volumeSymbol(audio.volume, muted: audio.isMuted),
                                 value: audio.isMuted ? 0 : audio.volume,
-                                title: title)
+                                title: title, target: .volume)
+            }
+            if settings.feedbackSound, key != .mute, !audio.isMuted {
+                FeedbackSound.play()
             }
             return true
 
         case .brightnessUp, .brightnessDown:
-            guard settings.brightnessKeys, let item = displays.itemUnderMouse() else { return false }
-            let current = item.ddc != nil ? item.brightness : item.softwareBrightness
-            item.setBrightness(stepped(current, up: key == .brightnessUp))
+            guard settings.brightnessKeys else { return false }
+            let targets: [DisplayItem]
+            switch settings.brightnessTarget {
+            case .cursor: targets = displays.itemUnderMouse().map { [$0] } ?? []
+            case .main: targets = displays.items.first(where: \.isMain).map { [$0] } ?? []
+            case .all: targets = displays.items
+            }
+            // The display the HUD reports: under the cursor when it is one of the targets.
+            guard let lead = targets.first(where: { $0.id == displays.itemUnderMouse()?.id }) ?? targets.first else {
+                return false
+            }
+            let step = fine ? 1.0 / 64 : settings.brightnessStep
+            let current = lead.ddc != nil ? lead.brightness : lead.softwareBrightness
+            let value = stepped(current, up: key == .brightnessUp, step: step)
+            for item in targets { item.setBrightness(value) }
             if settings.showHUD {
-                HUD.shared.show(symbol: "sun.max.fill", value: item.brightness, title: item.name)
+                let title = targets.count > 1 ? "All displays" : lead.name
+                HUD.shared.show(symbol: "sun.max.fill", value: lead.brightness, title: title,
+                                target: .display(lead.id))
             }
             return true
         }
+    }
+}
+
+/// Menu bar icon, optionally with the current volume.
+struct MenuBarLabel: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var audio: AudioManager
+
+    var body: some View {
+        if settings.menuBarShowVolume, let text = volumeText {
+            Image(nsImage: Self.render(symbol: settings.menuBarIcon, text: text))
+        } else {
+            Image(systemName: settings.menuBarIcon)
+        }
+    }
+
+    private var volumeText: String? {
+        switch audio.control {
+        case .none: return nil
+        default: return audio.isMuted ? "–" : "\(Int((audio.volume * 100).rounded()))%"
+        }
+    }
+
+    /// MenuBarExtra labels show only one image, so icon and text are drawn into one template image.
+    private static func render(symbol: String, text: String) -> NSImage {
+        let font = NSFont.menuBarFont(ofSize: 0)
+        let config = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular)
+        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) ?? NSImage()
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+        let textSize = string.size()
+        let height = max(icon.size.height, ceil(textSize.height))
+        let size = NSSize(width: ceil(icon.size.width + 4 + textSize.width), height: height)
+        let image = NSImage(size: size, flipped: false) { _ in
+            icon.draw(in: NSRect(x: 0, y: (height - icon.size.height) / 2, width: icon.size.width, height: icon.size.height))
+            string.draw(at: NSPoint(x: icon.size.width + 4, y: (height - textSize.height) / 2))
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// The macOS volume-change sound, played on the current output.
+enum FeedbackSound {
+    private static let sound: NSSound? =
+        NSSound(contentsOfFile: "/System/Library/LoginPlugins/BezelServices.loginPlugin/Contents/Resources/volume.aiff",
+                byReference: true) ?? NSSound(named: "Pop")
+
+    static func play() {
+        guard let sound else { return }
+        sound.stop()
+        sound.play()
     }
 }

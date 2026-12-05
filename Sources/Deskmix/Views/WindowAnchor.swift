@@ -5,10 +5,14 @@ import SwiftUI
 /// (switching tabs, expanding cards). AppKit resizes windows around their bottom-left
 /// corner, so without this a shorter tab "drops" to the middle of the screen.
 struct MenuBarWindowAnchor: NSViewRepresentable {
+    /// Called each time the menu opens.
+    var onOpen: () -> Void = {}
+
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
-    func updateNSView(_ nsView: AnchorView, context: Context) {}
+    func updateNSView(_ nsView: AnchorView, context: Context) { nsView.onOpen = onOpen }
 
     final class AnchorView: NSView {
+        var onOpen: () -> Void = {}
         private var observers: [NSObjectProtocol] = []
         /// Gap between the menu bar and the window's top, measured when the menu opens.
         private var gapBelowMenuBar: CGFloat = 0
@@ -25,6 +29,8 @@ struct MenuBarWindowAnchor: NSViewRepresentable {
             observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) {
                 [weak self] note in
                 guard let window = note.object as? NSWindow, let screen = window.screen else { return }
+                self?.onOpen()
+                Self.refreshShadow(window)
                 let gap = screen.visibleFrame.maxY - window.frame.maxY
                 if (0...24).contains(gap) { self?.gapBelowMenuBar = gap }
             })
@@ -34,7 +40,18 @@ struct MenuBarWindowAnchor: NSViewRepresentable {
                     [weak self] note in
                     guard let window = note.object as? NSWindow, window.isVisible else { return }
                     self?.pin(window)
+                    Self.refreshShadow(window)
                 })
+            }
+        }
+
+        /// A transparent window's shadow is computed from its old shape and is not redrawn
+        /// after a resize, which leaves a "glow" next to the window. Recompute it once the
+        /// new content has been drawn.
+        private static func refreshShadow(_ window: NSWindow) {
+            DispatchQueue.main.async {
+                window.displayIfNeeded()
+                window.invalidateShadow()
             }
         }
 

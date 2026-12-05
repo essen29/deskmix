@@ -4,6 +4,17 @@ import SwiftUI
 /// Mixer tab: master volume of the current output plus per-app volume (macOS 14.2+).
 struct MixerSection: View {
     @EnvironmentObject var mixer: AppMixer
+    @EnvironmentObject var settings: AppSettings
+
+    /// Apps as the user wants them listed (hidden apps and filters applied).
+    private var shownApps: [MixerApp] {
+        var list = mixer.apps.filter { settings.hiddenMixerApps[$0.id] == nil }
+        if settings.mixerOnlyPlaying { list = list.filter(\.isPlaying) }
+        if settings.mixerSort == .playingFirst {
+            list = list.filter(\.isPlaying) + list.filter { !$0.isPlaying }
+        }
+        return list
+    }
 
     var body: some View {
         MasterVolumeCard()
@@ -15,13 +26,14 @@ struct MixerSection: View {
                     .font(.headline)
             }
 
-            if mixer.apps.isEmpty {
+            let apps = shownApps
+            if apps.isEmpty {
                 Text("No app is playing audio right now.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(mixer.apps.enumerated()), id: \.element.id) { index, app in
+                    ForEach(Array(apps.enumerated()), id: \.element.id) { index, app in
                         if index > 0 {
                             Divider()
                                 .padding(.leading, 34)
@@ -75,6 +87,7 @@ private struct MasterVolumeCard: View {
 
 private struct AppRow: View {
     @EnvironmentObject var mixer: AppMixer
+    @EnvironmentObject var settings: AppSettings
     let app: MixerApp
 
     var body: some View {
@@ -84,7 +97,7 @@ private struct AppRow: View {
                 .opacity(app.isPlaying ? 1 : 0.5)
 
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
+                HStack(spacing: 6) {
                     Text(app.name)
                         .font(.caption)
                         .lineLimit(1)
@@ -92,6 +105,13 @@ private struct AppRow: View {
                     Text(app.muted ? "muted" : "\(Int((app.volume * 100).rounded()))%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                    outputMenu
+                }
+                if let routeLabel {
+                    Text(routeLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Button {
@@ -109,8 +129,50 @@ private struct AppRow: View {
             }
         }
         .contextMenu {
-            Button("Reset to 100%") { mixer.reset(app) }
+            Button("Reset (100%, system output)") { mixer.reset(app) }
+            Button("Hide from mixer") { settings.hiddenMixerApps[app.id] = app.name }
         }
+    }
+
+    /// Where the app plays, when it is not the system output.
+    private var routeLabel: String? {
+        guard let uid = app.outputUID else { return nil }
+        if let device = mixer.routedOutput(app) { return "→ \(device.name)" }
+        if mixer.outputs.contains(where: { $0.uid == uid }) { return nil }  // it is the system output now
+        return "→ chosen output not connected, using system output"
+    }
+
+    private var outputMenu: some View {
+        Menu {
+            Button {
+                mixer.setOutput(app, nil)
+            } label: {
+                if app.outputUID == nil {
+                    Label("System output", systemImage: "checkmark")
+                } else {
+                    Text("System output")
+                }
+            }
+            Divider()
+            ForEach(mixer.outputs) { device in
+                Button {
+                    mixer.setOutput(app, device.uid)
+                } label: {
+                    if app.outputUID == device.uid {
+                        Label(device.name, systemImage: "checkmark")
+                    } else {
+                        Text(device.name)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: mixer.routedOutput(app)?.symbol ?? "speaker.wave.2")
+                .foregroundStyle(app.outputUID == nil ? Color.secondary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Output for this app")
     }
 
     @ViewBuilder

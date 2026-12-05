@@ -12,19 +12,26 @@ struct MixerApp: Identifiable, Equatable {
     var isPlaying: Bool
     var volume: Double
     var muted: Bool
+    /// Output this app plays on; nil = the system output.
+    var outputUID: String?
 
     var isAdjusted: Bool { muted || volume < 0.999 }
+    /// Anything worth saving: volume, mute or a chosen output.
+    var isCustomized: Bool { isAdjusted || outputUID != nil }
     /// Squared slider position, same curve as the master software volume.
     var gain: Float32 { muted ? 0 : Float32(volume * volume) }
 }
 
-/// Per-app volume (macOS 14.2+). Every app whose volume is not 100% gets its own
-/// `SoftwareVolumeEngine` with a tap of only its processes; the master software engine
-/// (HDMI/DP outputs) taps everything else. Apps at 100% are not touched at all.
+/// Per-app volume and output (macOS 14.2+). Every app whose volume is not 100% or that is
+/// routed to another output gets its own `SoftwareVolumeEngine` with a tap of only its
+/// processes; the master software engine (HDMI/DP outputs) taps everything else. Apps at
+/// 100% on the system output are not touched at all.
 final class AppMixer: ObservableObject {
     @Published private(set) var apps: [MixerApp] = []
     /// A per-app tap could not be created (most often: missing audio capture permission).
     @Published private(set) var appTapFailed = false
+    /// Outputs an app can be routed to.
+    @Published private(set) var outputs: [AudioDevice] = []
 
     private var deviceID = AudioObjectID(0)
     private var deviceUID: String?
@@ -61,7 +68,9 @@ final class AppMixer: ObservableObject {
     /// Points all engines at the current output. Returns false when software master volume
     /// was requested (`masterGain != nil`) but its engine could not start.
     @discardableResult
-    func configure(deviceID: AudioObjectID?, deviceUID: String?, masterGain: Float32?) -> Bool {
+    func configure(deviceID: AudioObjectID?, deviceUID: String?, masterGain: Float32?,
+                   outputs: [AudioDevice]) -> Bool {
+        if self.outputs != outputs { self.outputs = outputs }
         self.deviceID = deviceID ?? 0
         self.deviceUID = deviceUID
         self.masterGain = masterGain
@@ -92,23 +101,42 @@ final class AppMixer: ObservableObject {
         update(app.id) { $0.muted = muted }
     }
 
+    /// nil = follow the system output.
+    func setOutput(_ app: MixerApp, _ outputUID: String?) {
+        update(app.id) { $0.outputUID = outputUID }
+    }
+
     func reset(_ app: MixerApp) {
         update(app.id) {
             $0.volume = 1
             $0.muted = false
+            $0.outputUID = nil
         }
+    }
+
+    /// Every app back to 100% on the system output, including apps not running now.
+    func resetAll() {
+        UserDefaults.standard.removeObject(forKey: Self.settingsKey)
+        for index in apps.indices {
+            apps[index].volume = 1
+            apps[index].muted = false
+            apps[index].outputUID = nil
+        }
+        sync()
+        refresh()
+    }
+
+    /// The output an app is routed to, when it is connected and is not the system output.
+    func routedOutput(_ app: MixerApp) -> AudioDevice? {
+        guard let uid = app.outputUID, uid != deviceUID else { return nil }
+        return outputs.first { $0.uid == uid }
     }
 
     private func update(_ key: String, _ change: (inout MixerApp) -> Void) {
         guard let index = apps.firstIndex(where: { $0.id == key }) else { return }
-        let wasAdjusted = apps[index].isAdjusted
         change(&apps[index])
         save(apps[index])
-        if wasAdjusted == apps[index].isAdjusted {
-            applyGains()
-        } else {
-            sync()
-        }
+        sync()
     }
 
     // MARK: Process list
@@ -144,7 +172,8 @@ final class AppMixer: ObservableObject {
                                    processes: entry.processes.sorted(),
                                    isPlaying: entry.playing,
                                    volume: saved?.volume ?? 1,
-                                   muted: saved?.muted ?? false))
+                                   muted: saved?.muted ?? false,
+                                   outputUID: saved?.output))
         }
         result.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
@@ -208,25 +237,33 @@ final class AppMixer: ObservableObject {
         }
 
         var failed = false
-        let adjusted = apps.filter { $0.isAdjusted && !$0.processes.isEmpty }
-        let master = masterGain ?? 1
+        var handled: [MixerApp] = []
 
-        for app in adjusted {
+        for app in apps where !app.processes.isEmpty {
+            let route = routedOutput(app)
+            guard app.isAdjusted || route != nil else { continue }
+            let targetID = route?.id ?? deviceID
+            let targetUID = route?.uid ?? uid
             let scope = TapScope.only(app.processes)
+            let gain = gain(for: app)
+
             if let engine = appEngines[app.id] as? SoftwareVolumeEngine,
-               engine.deviceUID == uid, engine.deviceID == deviceID, engine.updateScope(scope) {
-                engine.setGain(app.gain * master)
+               engine.deviceUID == targetUID, engine.deviceID == targetID, engine.sourceUID == uid,
+               engine.updateScope(scope) {
+                engine.setGain(gain)
+                handled.append(app)
                 continue
             }
             appEngines[app.id] = nil
-            if let engine = SoftwareVolumeEngine(deviceID: deviceID, deviceUID: uid, scope: scope) {
-                engine.setGain(app.gain * master)
+            if let engine = SoftwareVolumeEngine(deviceID: targetID, deviceUID: targetUID, scope: scope, sourceUID: uid) {
+                engine.setGain(gain)
                 appEngines[app.id] = engine
+                handled.append(app)
             } else {
                 failed = true
             }
         }
-        let keep = Set(adjusted.map(\.id))
+        let keep = Set(handled.map(\.id))
         for key in Array(appEngines.keys) where !keep.contains(key) {
             appEngines[key] = nil
         }
@@ -237,7 +274,7 @@ final class AppMixer: ObservableObject {
             return true
         }
         // Processes owned by a running app engine must not also be in the master tap.
-        let excluded = adjusted.filter { appEngines[$0.id] != nil }.flatMap(\.processes).sorted()
+        let excluded = handled.flatMap(\.processes).sorted()
         let scope = TapScope.allExcept(excluded)
         if let engine = restEngine as? SoftwareVolumeEngine,
            engine.deviceUID == uid, engine.deviceID == deviceID, engine.updateScope(scope) {
@@ -253,27 +290,33 @@ final class AppMixer: ObservableObject {
         return true
     }
 
+    /// App gain; the master software volume applies only when the app plays on the system output.
+    private func gain(for app: MixerApp) -> Float32 {
+        routedOutput(app) == nil ? app.gain * (masterGain ?? 1) : app.gain
+    }
+
     private func applyGains() {
         guard #available(macOS 14.2, *) else { return }
-        let master = masterGain ?? 1
         if let masterGain, let rest = restEngine as? SoftwareVolumeEngine {
             rest.setGain(masterGain)
         }
         for app in apps {
-            (appEngines[app.id] as? SoftwareVolumeEngine)?.setGain(app.gain * master)
+            (appEngines[app.id] as? SoftwareVolumeEngine)?.setGain(gain(for: app))
         }
     }
 
     // MARK: Persistence (by app key, e.g. bundle ID)
 
-    private func loadSettings() -> [String: (volume: Double, muted: Bool)] {
+    private func loadSettings() -> [String: (volume: Double, muted: Bool, output: String?)] {
         let raw = UserDefaults.standard.dictionary(forKey: Self.settingsKey) as? [String: [String: Any]] ?? [:]
-        return raw.mapValues { ($0["volume"] as? Double ?? 1, $0["muted"] as? Bool ?? false) }
+        return raw.mapValues { ($0["volume"] as? Double ?? 1, $0["muted"] as? Bool ?? false, $0["output"] as? String) }
     }
 
     private func save(_ app: MixerApp) {
         var raw = UserDefaults.standard.dictionary(forKey: Self.settingsKey) as? [String: [String: Any]] ?? [:]
-        raw[app.id] = app.isAdjusted ? ["volume": app.volume, "muted": app.muted] : nil
+        var entry: [String: Any] = ["volume": app.volume, "muted": app.muted]
+        if let output = app.outputUID { entry["output"] = output }
+        raw[app.id] = app.isCustomized ? entry : nil
         UserDefaults.standard.set(raw, forKey: Self.settingsKey)
     }
 }

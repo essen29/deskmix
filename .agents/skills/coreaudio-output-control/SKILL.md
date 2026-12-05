@@ -29,7 +29,7 @@ Set **both** `kAudioHardwarePropertyDefaultOutputDevice` and `kAudioHardwareProp
 
 - In `reload()` the new device list is compared with `knownUIDs` (nil on the first load, so nothing switches at launch).
 - A newly appeared `isPersonal` output (Bluetooth, Bluetooth LE, USB) becomes the default. The previous output is kept in `returnToUID`, the new one in `autoSelectedUID`. If macOS already switched by itself, we only record them.
-- When `autoSelectedUID` disappears from the list we go back to `returnToUID`. This does not depend on event order (macOS may change the default before the device list changes).
+- When `autoSelectedUID` disappears from the list we go back to `returnToUID` (only if `autoSwitchBack` is on, the default; off = `returnToUID` is never recorded). This does not depend on event order (macOS may change the default before the device list changes).
 - A manual choice in the UI (`select`) clears both, so we never undo the user's own choice.
 
 ## Volume: strategy (`VolumeControl`)
@@ -77,6 +77,9 @@ Used for outputs without hardware volume (HDMI/DP) when `AudioManager.preferSoft
 - Process list: `kAudioHardwarePropertyProcessObjectList` (listener) plus polling `kAudioProcessPropertyIsRunningOutput` every 2 s. PID: `kAudioProcessPropertyPID`, bundle ID: `kAudioProcessPropertyBundleID`.
 - Grouping helper processes under their app: the first `.app/` in the `proc_pidpath` path is the main bundle (Chrome, Firefox, Electron). `com.apple.WebKit.*` services go to the Safari group (including audio from other WebKit apps). The group key is the main app's bundle ID; settings are saved under it (`UserDefaults["appMixerSettings"]`).
 - We show apps that played audio in this session or have a saved setting, as long as their process is alive.
-- An app at 100% and not muted has no engine and is not touched. A changed app gets its own `SoftwareVolumeEngine` with `TapScope.only(processes)`, gain = app² × master. The master engine (`TapScope.allExcept`) excludes the processes handled by app engines.
+- An app at 100%, not muted and on the system output has no engine and is not touched. A changed app gets its own `SoftwareVolumeEngine` with `TapScope.only(processes)`, gain = app² × master. The master engine (`TapScope.allExcept`) excludes the processes handled by app engines.
 - A change in the process set (e.g. a new browser renderer process) goes through `updateScope` with no audio gap.
 - Works on every output: with hardware volume or DDC there is no master engine, only app engines.
+- **Per-app output** (`MixerApp.outputUID`, nil = system output): the app's engine taps the app's audio on the system output (`sourceUID`) and plays it on the chosen device (`deviceUID`). Source and target have different clocks, so drift compensation is on for such taps. The master software volume does not apply to a routed app (only its own gain). If the chosen device is not connected, or it is the system output right now, the app simply follows the system output; the choice stays saved and applies again when the device returns.
+- `mixer.outputs` (the routable devices) comes from `AudioManager` via `configure(..., outputs:)`.
+- Settings per app: `volume`, `muted`, `output` in `UserDefaults["appMixerSettings"]`; an app at 100%, unmuted, on the system output has no entry.

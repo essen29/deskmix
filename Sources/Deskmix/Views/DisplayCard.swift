@@ -3,6 +3,7 @@ import SwiftUI
 struct DisplayCard: View {
     @ObservedObject var item: DisplayItem
     @EnvironmentObject var displays: DisplayManager
+    @EnvironmentObject var settings: AppSettings
     @State private var expanded = false
 
     var body: some View {
@@ -15,7 +16,7 @@ struct DisplayCard: View {
                 value: Binding(get: { item.brightness }, set: { item.setBrightness($0) })
             )
 
-            if item.ddc != nil {
+            if item.ddc != nil && settings.showMonitorVolume {
                 DDCVolumeRow(item: item, title: "Monitor volume (DDC)")
             }
 
@@ -23,9 +24,11 @@ struct DisplayCard: View {
                 details
             }
 
-            Text(item.ddcStatus.label)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            if settings.showDDCStatus {
+                Text(item.ddcStatus.label)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 

@@ -31,7 +31,7 @@ scripts/create-signing-cert.sh # one-time: certificate for a stable signature (T
 Resources/Info.plist           # LSUIElement=true, bundle id pl.patryk.MacAudioController
 Sources/Deskmix/
   App.swift                    # @main, MenuBarExtra, AppDelegate (lifecycle, keys, refresh)
-  Settings.swift               # AppSettings: UserDefaults, launch at login, Accessibility
+  Settings.swift               # AppSettings: all user preferences (UserDefaults), launch at login, Accessibility
   DDC.swift                    # IOAVService (private API), DDC/CI protocol, IORegistry discovery
   DisplayManager.swift         # DisplayItem / DisplayManager: CGDisplay, modes, gamma, DDC write queue
   CoreAudioHelpers.swift       # generic get/set/settable for AudioObject
@@ -41,6 +41,7 @@ Sources/Deskmix/
   MediaKeys.swift              # CGEventTap on NX_SYSDEFINED
   HUD.swift                    # non-activating panel with a level indicator
   Views/                       # SwiftUI: MenuView (tabs), AudioSection, MixerSection, DisplayCard,
+                               # SettingsView (Settings window + SettingsWindowController),
                                # WindowAnchor (keeps the menu window under the menu bar), components
 .agents/skills/                # domain knowledge skills, read before changing an area
 ```
@@ -75,6 +76,7 @@ Claude Code looks for skills in `.claude/skills/`. To have them loaded automatic
 - Keep macOS 13 compatibility: do not use the two-parameter `onChange(of:initial:)`, `ContentUnavailableView`, the `@Observable` macro or other macOS 14+ APIs unless inside `if #available`.
 - Do not add SPM dependencies without the owner's consent.
 - Add new DDC features as a new `case` in `enum VCP` plus a method in `DisplayItem` that uses `enqueue`.
+- New user preferences go into `AppSettings` (a `@Published` property saved in `didSet`, default in `init`) and get a control in the matching pane of `SettingsView.swift`. Audio preferences that `AudioManager` itself needs stay in `AudioManager`. The Settings window is a plain `NSWindow` owned by `SettingsWindowController` (an accessory app cannot rely on the SwiftUI `Settings` scene).
 
 ## Building and testing
 

@@ -72,6 +72,14 @@ final class AudioManager: ObservableObject {
         }
     }
 
+    /// After auto-switching, return to the previous output when the device disconnects.
+    @Published var autoSwitchBack: Bool {
+        didSet {
+            UserDefaults.standard.set(autoSwitchBack, forKey: Self.autoSwitchBackKey)
+            if !autoSwitchBack { returnToUID = nil }
+        }
+    }
+
     static var softwareAvailable: Bool {
         if #available(macOS 14.2, *) { return true }
         return false
@@ -89,6 +97,7 @@ final class AudioManager: ObservableObject {
     private static let mapKey = "audioDisplayMap"
     private static let preferSoftwareKey = "preferSoftwareVolume"
     private static let autoSwitchKey = "autoSwitchNewOutputs"
+    private static let autoSwitchBackKey = "autoSwitchBack"
     /// UIDs seen in the previous device list; nil until the first load (no switching at launch).
     private var knownUIDs: Set<String>?
     /// Output to go back to when the auto-selected device disconnects.
@@ -101,6 +110,7 @@ final class AudioManager: ObservableObject {
         self.displays = displays
         preferSoftware = UserDefaults.standard.object(forKey: Self.preferSoftwareKey) as? Bool ?? true
         autoSwitch = UserDefaults.standard.object(forKey: Self.autoSwitchKey) as? Bool ?? true
+        autoSwitchBack = UserDefaults.standard.object(forKey: Self.autoSwitchBackKey) as? Bool ?? true
         displays.$items
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateControl() }
@@ -170,7 +180,9 @@ final class AudioManager: ObservableObject {
     private func autoSwitchIfNeeded(known: Set<String>, previousUID: String?, fetched: [AudioDevice]) -> Bool {
         // A personal output (headphones, BT/USB speakers) just appeared: use it.
         if let added = fetched.last(where: { $0.isPersonal && !known.contains($0.uid) }) {
-            if let previousUID, previousUID != added.uid, previousUID != autoSelectedUID { returnToUID = previousUID }
+            if autoSwitchBack, let previousUID, previousUID != added.uid, previousUID != autoSelectedUID {
+                returnToUID = previousUID
+            }
             autoSelectedUID = added.uid
             // macOS sometimes switches by itself; then only remember where to return.
             guard added.id != currentID else { return false }
@@ -256,20 +268,20 @@ final class AudioManager: ObservableObject {
     func updateControl() {
         removeDeviceListeners()
         guard let device = currentDevice else {
-            mixer.configure(deviceID: nil, deviceUID: nil, masterGain: nil)
+            mixer.configure(deviceID: nil, deviceUID: nil, masterGain: nil, outputs: devices)
             control = .none
             return
         }
         let elements = settableVolumeElements(device.id)
         if !elements.isEmpty {
-            mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: nil)
+            mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: nil, outputs: devices)
             control = .hardware(elements: elements)
             readHardware()
             addDeviceListeners(device.id, elements: elements)
         } else if preferSoftware, startSoftware(for: device) {
             control = .software
         } else {
-            mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: nil)
+            mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: nil, outputs: devices)
             if let item = ddcTarget(for: device) {
                 control = .ddc(item)
             } else {
@@ -295,7 +307,7 @@ final class AudioManager: ObservableObject {
             softVolume = savedSoftVolume(for: device.uid)
             softMuted = false
         }
-        guard mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: softwareGain) else {
+        guard mixer.configure(deviceID: device.id, deviceUID: device.uid, masterGain: softwareGain, outputs: devices) else {
             softwareFailedUID = device.uid
             softwareFailed = true
             return false

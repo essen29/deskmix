@@ -14,12 +14,13 @@ The menu has two tabs: **Audio & Displays** and **Mixer**.
   - **via the monitor (DDC)**, selectable instead of software: changes the volume in the monitor itself (the monitor shows its OSD).
 - **Auto-switch**: when Bluetooth or USB headphones/speakers connect, they become the output; when they disconnect, the previous output comes back. Can be turned off.
 - Manual "this audio output → this monitor" assignment if automatic matching by name fails.
-- **Keyboard volume keys** (and volume knobs) also work for HDMI, with an own HUD indicator. 5% per press, 1% with Option+Shift.
+- **Keyboard volume keys** (and volume knobs) also work for HDMI, with an own HUD indicator on the main display. 5% per press by default (adjustable in Settings), 1% with Option+Shift.
 
 **Mixer** (macOS 14.2+)
 - Master volume of the current output.
 - A separate slider and mute for every app that plays audio. Browser helper processes are grouped under their app.
-- Settings are remembered per app (also after a reboot, as long as the app launches at login). Right click → "Reset to 100%". Works on every output.
+- A separate output for every app (speaker icon next to the volume): e.g. music on the monitor speakers and a call on Bluetooth headphones. "System output" follows the default output.
+- Settings are remembered per app (also after a reboot, as long as the app launches at login). Right click → "Reset (100%, system output)". Works on every output.
 
 **Displays** (one card per display)
 - Brightness over DDC, or in software (gamma) when the monitor does not support it. Brightness keys control the display under the cursor.
@@ -28,6 +29,14 @@ The menu has two tabs: **Audio & Displays** and **Mixer**.
 - Input source (HDMI/DP/USB-C/DVI/VGA).
 - Mirroring, "Set as main display".
 - Launch at login.
+
+**Settings** (button "Settings…" in the menu, ⌘,)
+- General: launch at login, menu bar icon, volume shown next to the icon, tab the menu opens on, menu width.
+- Keyboard: volume and brightness keys on/off, step size, feedback sound, which displays the brightness keys change (under the cursor, main, all).
+- Level indicator: on which display the volume indicator appears, position, size, how long it stays, name and percentage, preview.
+- Audio: software volume for HDMI/DP, switching to headphones and back.
+- Mixer: only playing apps, order, hidden apps (right click → "Hide from mixer"), reset all apps.
+- Displays: show displays in the menu, monitor volume slider, DDC status line.
 
 ## Installation
 

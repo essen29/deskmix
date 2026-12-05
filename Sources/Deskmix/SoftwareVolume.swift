@@ -21,8 +21,12 @@ final class SoftwareVolumeEngine {
     static let aggregateUIDPrefix = "pl.patryk.MacAudioController.softvol"
     private static let preferredBufferFrames: UInt32 = 128
 
+    /// Output the result plays on.
     let deviceUID: String
     let deviceID: AudioObjectID
+    /// Device whose audio is tapped (the system output). Differs from `deviceUID` when an
+    /// app is routed to another output.
+    let sourceUID: String
     private(set) var scope: TapScope
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -33,9 +37,10 @@ final class SoftwareVolumeEngine {
 
     private var tapDescription: CATapDescription?
 
-    init?(deviceID: AudioObjectID, deviceUID: String, scope: TapScope = .allExcept([])) {
+    init?(deviceID: AudioObjectID, deviceUID: String, scope: TapScope = .allExcept([]), sourceUID: String? = nil) {
         self.deviceID = deviceID
         self.deviceUID = deviceUID
+        self.sourceUID = sourceUID ?? deviceUID
         self.scope = scope
         gain = .allocate(capacity: 2)
         gain.initialize(repeating: 0, count: 2)
@@ -100,12 +105,12 @@ final class SoftwareVolumeEngine {
         case .allExcept(let ids):
             let excluded = withOwnProcess(ids)
             candidates = [
-                CATapDescription(excludingProcesses: excluded, deviceUID: deviceUID, stream: 0),
+                CATapDescription(excludingProcesses: excluded, deviceUID: sourceUID, stream: 0),
                 CATapDescription(stereoGlobalTapButExcludeProcesses: excluded),
             ]
         case .only(let ids):
             candidates = [
-                CATapDescription(processes: ids, deviceUID: deviceUID, stream: 0),
+                CATapDescription(processes: ids, deviceUID: sourceUID, stream: 0),
                 CATapDescription(stereoMixdownOfProcesses: ids),
             ]
         }
@@ -143,7 +148,8 @@ final class SoftwareVolumeEngine {
             kAudioAggregateDeviceTapListKey: [[
                 kAudioSubTapUIDKey: tapUUID,
                 // A tap of the output device itself runs on that device's clock: no resampling.
-                kAudioSubTapDriftCompensationKey: !deviceSpecificTap,
+                // Routing to another device (another clock) needs drift compensation.
+                kAudioSubTapDriftCompensationKey: !(deviceSpecificTap && sourceUID == deviceUID),
             ]],
         ]
         var aggregate = AudioObjectID(kAudioObjectUnknown)

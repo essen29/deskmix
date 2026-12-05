@@ -36,8 +36,16 @@ struct MenuView: View {
             bottomBar
         }
         .padding(12)
-        .frame(width: 340)
-        .background(MenuBarWindowAnchor())
+        .frame(width: settings.menuWidth.points)
+        .background(MenuBarWindowAnchor(onOpen: applyStartTab))
+    }
+
+    private func applyStartTab() {
+        switch settings.startTab {
+        case .last: break
+        case .devices: tab = .devices
+        case .mixer: tab = .mixer
+        }
     }
 
     private func tabPage<Content: View>(_ page: MenuTab, @ViewBuilder content: () -> Content) -> some View {
@@ -54,17 +62,18 @@ struct MenuView: View {
     private var devicesTab: some View {
         AudioSection()
 
-        if displays.items.isEmpty {
-            Text("No displays detected.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        ForEach(displays.items) { item in
-            DisplayCard(item: item)
+        if settings.showDisplays {
+            if displays.items.isEmpty {
+                Text("No displays detected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(displays.items) { item in
+                DisplayCard(item: item)
+            }
         }
 
-        Divider()
-        footer
+        accessibilityHint
     }
 
     private var bottomBar: some View {
@@ -74,6 +83,8 @@ struct MenuView: View {
                 audio.reload()
             }
             Spacer()
+            Button("Settings…") { SettingsWindowController.shared.show() }
+                .keyboardShortcut(",")
             Button("Quit") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
@@ -81,18 +92,11 @@ struct MenuView: View {
         .font(.caption)
     }
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("Volume keys also work for HDMI/DP", isOn: $settings.volumeKeys)
-            Toggle("Brightness keys control the display under the cursor", isOn: $settings.brightnessKeys)
-            Toggle("Switch to headphones when they connect", isOn: $audio.autoSwitch)
-            Toggle("Show level indicator (HUD)", isOn: $settings.showHUD)
-            Toggle("Launch at login", isOn: Binding(
-                get: { settings.launchAtLogin },
-                set: { settings.setLaunchAtLogin($0) }
-            ))
-
-            if !settings.accessibilityGranted && (settings.volumeKeys || settings.brightnessKeys) {
+    @ViewBuilder
+    private var accessibilityHint: some View {
+        if !settings.accessibilityGranted && (settings.volumeKeys || settings.brightnessKeys) {
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
                 Button {
                     settings.requestAccessibility()
                 } label: {
@@ -103,10 +107,7 @@ struct MenuView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
+            .font(.caption)
         }
-        .toggleStyle(.switch)
-        .controlSize(.mini)
-        .font(.caption)
     }
 }
