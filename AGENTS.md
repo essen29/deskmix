@@ -28,6 +28,7 @@ Owner's target hardware: Apple Silicon Mac mini, DELL P2212H and LG ULTRAGEAR mo
 Package.swift
 build.sh                       # builds build/Deskmix.app (--install copies it to /Applications)
 scripts/create-signing-cert.sh # one-time: certificate for a stable signature (TCC keeps grants across builds)
+scripts/make-dmg.sh            # release: build/Deskmix-<version>.dmg (version from Info.plist)
 Resources/Info.plist           # LSUIElement=true, bundle id pl.patryk.MacAudioController
 Sources/Deskmix/
   App.swift                    # @main, MenuBarExtra, AppDelegate (lifecycle, keys, refresh)
@@ -86,7 +87,10 @@ xcode-select --install          # once, if the tools are missing
 ./build.sh                      # build/Deskmix.app
 ./build.sh --install            # copies to /Applications and launches
 swift build                     # quick compile check
+./scripts/make-dmg.sh           # DMG for a GitHub release
 ```
+
+Release: bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, run `./scripts/make-dmg.sh`, then `gh release create v<version> build/Deskmix-<version>.dmg`. The app is signed with the self-signed certificate, not notarized, so users must allow it in Privacy & Security on first launch.
 
 There are no hardware unit tests. Check every change to DDC, audio or keys by hand (checklist in the `build-and-debug-macos-app` skill). An agent running outside macOS (Linux, cloud) **cannot compile** the project. It must say so clearly and must not claim that the code builds.
 

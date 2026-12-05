@@ -40,6 +40,18 @@ The menu has two tabs: **Audio & Displays** and **Mixer**.
 
 ## Installation
 
+### Download
+
+1. Download `Deskmix-<version>.dmg` from [Releases](https://github.com/essen29/deskmix/releases), open it and drag Deskmix to Applications.
+2. The app is not notarized by Apple, so the first launch is blocked ("Apple could not verify…"). Open System Settings → Privacy & Security, scroll down and click **Open Anyway**. Or run once:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Deskmix.app
+   ```
+
+Requirements: macOS 13 or newer (software volume and the mixer need 14.2+), an Apple Silicon Mac.
+
+### Build from source
+
 Requirements: macOS 13 or newer, an Apple Silicon Mac, Xcode command line tools.
 
 ```bash
