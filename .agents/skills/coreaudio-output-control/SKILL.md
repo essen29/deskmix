@@ -25,6 +25,13 @@ Code: `AudioManager.swift`, `CoreAudioHelpers.swift`, `SoftwareVolume.swift`, `A
 
 Set **both** `kAudioHardwarePropertyDefaultOutputDevice` and `kAudioHardwarePropertyDefaultSystemOutputDevice` (system sounds), so alerts play where the music plays.
 
+## Auto-switching (`AudioManager.autoSwitch`, on by default)
+
+- In `reload()` the new device list is compared with `knownUIDs` (nil on the first load, so nothing switches at launch).
+- A newly appeared `isPersonal` output (Bluetooth, Bluetooth LE, USB) becomes the default. The previous output is kept in `returnToUID`, the new one in `autoSelectedUID`. If macOS already switched by itself, we only record them.
+- When `autoSelectedUID` disappears from the list we go back to `returnToUID`. This does not depend on event order (macOS may change the default before the device list changes).
+- A manual choice in the UI (`select`) clears both, so we never undo the user's own choice.
+
 ## Volume: strategy (`VolumeControl`)
 
 1. `.hardware(elements:)`. Check `kAudioDevicePropertyVolumeScalar` (output scope) on the main element (`kAudioObjectPropertyElementMain`). If it is not settable, check channels 1 and 2. The value is a `Float32` 0…1. Built-in speakers, Bluetooth and most USB devices work this way.

@@ -12,6 +12,7 @@ The menu has two tabs: **Audio & Displays** and **Mixer**.
   - **hardware** (Bluetooth, USB, built-in): through CoreAudio,
   - **software** (default for HDMI/DisplayPort, macOS 14.2+): the app turns the sound down before it reaches the monitor, so the monitor does not show its on-screen menu. 100% is the level set on the monitor. Needs the system audio recording permission (nothing is recorded). A few ms of latency.
   - **via the monitor (DDC)**, selectable instead of software: changes the volume in the monitor itself (the monitor shows its OSD).
+- **Auto-switch**: when Bluetooth or USB headphones/speakers connect, they become the output; when they disconnect, the previous output comes back. Can be turned off.
 - Manual "this audio output → this monitor" assignment if automatic matching by name fails.
 - **Keyboard volume keys** (and volume knobs) also work for HDMI, with an own HUD indicator. 5% per press, 1% with Option+Shift.
 

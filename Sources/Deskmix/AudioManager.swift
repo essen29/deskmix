@@ -9,6 +9,10 @@ struct AudioDevice: Identifiable, Equatable {
     let transport: UInt32
 
     var isDisplayAudio: Bool { transport == Transport.hdmi || transport == Transport.displayPort }
+    /// Headphones and speakers you plug in or pair (worth switching to automatically).
+    var isPersonal: Bool {
+        transport == Transport.bluetooth || transport == Transport.bluetoothLE || transport == Transport.usb
+    }
 
     var symbol: String {
         switch transport {
@@ -59,6 +63,15 @@ final class AudioManager: ObservableObject {
         }
     }
 
+    /// Switch to headphones/speakers as soon as they connect (Bluetooth, USB) and back
+    /// to the previous output when they disconnect.
+    @Published var autoSwitch: Bool {
+        didSet {
+            UserDefaults.standard.set(autoSwitch, forKey: Self.autoSwitchKey)
+            if !autoSwitch { returnToUID = nil; autoSelectedUID = nil }
+        }
+    }
+
     static var softwareAvailable: Bool {
         if #available(macOS 14.2, *) { return true }
         return false
@@ -75,11 +88,19 @@ final class AudioManager: ObservableObject {
     private var softVolumeUID: String?
     private static let mapKey = "audioDisplayMap"
     private static let preferSoftwareKey = "preferSoftwareVolume"
+    private static let autoSwitchKey = "autoSwitchNewOutputs"
+    /// UIDs seen in the previous device list; nil until the first load (no switching at launch).
+    private var knownUIDs: Set<String>?
+    /// Output to go back to when the auto-selected device disconnects.
+    private var returnToUID: String?
+    /// The device we switched to automatically.
+    private var autoSelectedUID: String?
     private static let softVolumesKey = "softwareVolumes"
 
     init(displays: DisplayManager) {
         self.displays = displays
         preferSoftware = UserDefaults.standard.object(forKey: Self.preferSoftwareKey) as? Bool ?? true
+        autoSwitch = UserDefaults.standard.object(forKey: Self.autoSwitchKey) as? Bool ?? true
         displays.$items
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateControl() }
@@ -118,16 +139,60 @@ final class AudioManager: ObservableObject {
     // MARK: Actions
 
     func reload() {
-        devices = fetchOutputDevices()
+        let previousUID = currentDevice?.uid
+        let fetched = fetchOutputDevices()
+        devices = fetched
         currentID = caGet(system, globalAddress(kAudioHardwarePropertyDefaultOutputDevice), AudioObjectID(0)) ?? 0
+
+        let known = knownUIDs
+        knownUIDs = Set(fetched.map(\.uid))
+        if autoSwitch, let known, autoSwitchIfNeeded(known: known, previousUID: previousUID, fetched: fetched) {
+            return
+        }
         updateControl()
     }
 
+    /// Called from the UI: a manual choice cancels any pending "switch back".
     func select(_ device: AudioDevice) {
+        returnToUID = nil
+        autoSelectedUID = nil
+        setDefaultOutput(device)
+    }
+
+    private func setDefaultOutput(_ device: AudioDevice) {
         caSet(system, globalAddress(kAudioHardwarePropertyDefaultOutputDevice), device.id)
         caSet(system, globalAddress(kAudioHardwarePropertyDefaultSystemOutputDevice), device.id)
         currentID = device.id
         updateControl()
+    }
+
+    /// Returns true when it changed the output (and already updated the control).
+    private func autoSwitchIfNeeded(known: Set<String>, previousUID: String?, fetched: [AudioDevice]) -> Bool {
+        // A personal output (headphones, BT/USB speakers) just appeared: use it.
+        if let added = fetched.last(where: { $0.isPersonal && !known.contains($0.uid) }) {
+            if let previousUID, previousUID != added.uid, previousUID != autoSelectedUID { returnToUID = previousUID }
+            autoSelectedUID = added.uid
+            // macOS sometimes switches by itself; then only remember where to return.
+            guard added.id != currentID else { return false }
+            NSLog("[MAC] auto-switch to new output %@", added.name)
+            setDefaultOutput(added)
+            return true
+        }
+        // The auto-selected device went away (macOS may already have picked another
+        // default before the device list changed): go back to where we were.
+        if let gone = autoSelectedUID, !fetched.contains(where: { $0.uid == gone }) {
+            autoSelectedUID = nil
+            guard let backUID = returnToUID, let back = fetched.first(where: { $0.uid == backUID }) else {
+                returnToUID = nil
+                return false
+            }
+            returnToUID = nil
+            guard back.id != currentID else { return false }
+            NSLog("[MAC] auto-switch back to %@", back.name)
+            setDefaultOutput(back)
+            return true
+        }
+        return false
     }
 
     func setVolume(_ value: Double) {

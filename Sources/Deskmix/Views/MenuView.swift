@@ -85,6 +85,7 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Volume keys also work for HDMI/DP", isOn: $settings.volumeKeys)
             Toggle("Brightness keys control the display under the cursor", isOn: $settings.brightnessKeys)
+            Toggle("Switch to headphones when they connect", isOn: $audio.autoSwitch)
             Toggle("Show level indicator (HUD)", isOn: $settings.showHUD)
             Toggle("Launch at login", isOn: Binding(
                 get: { settings.launchAtLogin },
